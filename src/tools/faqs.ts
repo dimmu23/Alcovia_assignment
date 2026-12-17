@@ -1,0 +1,87 @@
+import type { FAQ } from "../store/loader.js";
+
+const ignore = new Set(
+  "a an the is are am i my we me to for on in of and at it can do does how what where when will could would please about get there if you your many times much need required policy".split(
+    " ",
+  ),
+);
+const aliases = new Map<string, string>();
+for (const group of [
+  "reschedule rescheduling rescheduled move moving postpone rebook",
+  "refund refunds refundable",
+  "long duration length minutes",
+  "miss misses missed",
+  "programme program",
+  "pause paused pausing",
+  "mentor mentors",
+  "coach coaches",
+  "session sessions",
+  "workshop workshops",
+  "parent parents",
+  "student students",
+  "month monthly",
+  "report reports",
+  "payment payments pay",
+  "discount discounts",
+  "escalation escalations",
+  "sibling siblings",
+  "change changing switch",
+  "contact reach",
+  "university college",
+  "applications application",
+  "privacy protected protect",
+  "winter holiday holidays",
+]) {
+  const words = group.split(" ");
+  for (const word of words) aliases.set(word, words[0]);
+}
+
+function tokens(text: string) {
+  const normalized = text.toLowerCase().replace(/\bmoney back\b/g, "refund");
+  return new Set(
+    (normalized.match(/[a-z0-9]+/g) ?? []).filter((w) => !ignore.has(w)).map((w) => aliases.get(w) ?? w),
+  );
+}
+
+export function searchFaqs(rows: FAQ[], coach: boolean, query: string) {
+  const current = new Map<string, FAQ>();
+  for (const row of rows) {
+    if (row.audience !== "all" && !coach) continue;
+    const key = row.question.trim().toLowerCase();
+    if ((current.get(key)?.updated_at ?? "") < row.updated_at) current.set(key, row);
+  }
+
+  const terms = [...tokens(query)];
+  if (!terms.length) return { results: [] };
+  function score(row: FAQ) {
+    const question = tokens(row.question);
+    const answer = tokens(row.answer);
+    const hits = terms.filter((w) => question.has(w));
+    const extra = terms.filter((w) => !question.has(w) && answer.has(w));
+    // A generic term alone must not turn an unrelated query into a policy answer.
+    const weak = ["mentor", "session", "coach", "student", "programme", "parent", "discount"];
+    if (!hits.length && extra.length < 2) return 0;
+    if (
+      terms.length > 1 &&
+      hits.length === 1 &&
+      weak.includes(hits[0]) &&
+      (!extra.length || extra.every((w) => w === "notice" || weak.includes(w)))
+    )
+      return 0;
+    if (hits.length + extra.length < terms.length / 2) return 0;
+    return hits.length * 4 + extra.length + hits.length / question.size;
+  }
+  const ranked = [...current.values()]
+    .map((row) => ({ row, score: score(row) }))
+    .filter((match) => match.score > 0)
+    .sort((a, b) => b.score - a.score);
+  const relevant = ranked.filter((match) => match.score >= ranked[0].score / 2);
+  return {
+    results: relevant.map(({ row: { faq_id, question, answer, updated_at } }) => ({
+      faq_id,
+      question,
+      answer,
+      updated_at,
+    })),
+  };
+}
