@@ -1,21 +1,35 @@
 # Alcovia assistant tools
 
-Run from the repository root with Node.js 22.16+ and npm. Install once with `npm ci`, then start with **`npm start`**. The server listens on port 3000 unless `PORT` is set. Use `npm test` for isolated HTTP tests, `npm run typecheck` for static checks and `npm run build` to compile.
+An Express and TypeScript API with eight tools for teens, parents, and coaches.
 
-- `GET /tools` lists eight tools with descriptions and JSON Schema in `parameters`.
-- `POST /tools/list_sessions` accepts JSON such as `{"caller_id":"P001","role":"parent","args":{"student_id":"ST001","status":"upcoming"}}`. Replace the tool name and arguments for other calls. Check `ok` even on HTTP 200. Malformed JSON returns 400.
-- `POST /reset` restores the fixtures and clears the action log. This unauthenticated test endpoint is for local evaluation only.
+## Run locally
 
-### Access and data quality
+From the repository root, use Node.js 22.16 or later.
 
-The upstream app authenticates the caller. The service checks the ID against the claimed role and requires reciprocal parent or coach links. Teens access only themselves. Actions use the same scope. Contact details and internal notes (including an embedded instruction in S010) never enter tool results. Only coaches can search internal FAQs.
+```sh
+npm ci
+npm start
+```
 
-Name search ignores case and extra spaces and returns every authorized match. P004 has two children, ST008 has two parents and C02 has two Aaravs. Missing targets require clarification. ST015 has no roadmap (`not_found`) and no progress (empty list). ST002's roadmap and L057 disagree, so each tool preserves its source. Progress dates accept day-first fixture values and return ISO dates with inclusive filters.
+The API runs at `http://localhost:3000`. Run `npm test` to check the supplied examples, privacy rules, and action persistence.
 
-### Time and actions
+## Try the API
 
-All business time comes from `meta.json` (21 Dec 2026, 10:00 IST). Compare instants across offsets. S057 is duplicated. S006 is past despite its scheduled label. Only the unfiltered list includes cancellations. Empty summaries become null. FAQ search ranks keyword and synonym matches after audience filtering and keeps the newest version per question (F017 and F018 supersede F002 and F003).
+- `GET /tools` lists the tools and their argument schemas.
+- `POST /tools/list_sessions` accepts the JSON below. Read `ok` in the response to tell whether the call succeeded.
+- `POST /reset` restores the original data and clears the local action log.
 
-F017 requires 12 hours' notice and allows three moves a month. I apply notice to both starts and count successful moves per student by action month in IST. Only active students' upcoming scheduled sessions can move. Reject unchanged times, student or mentor overlaps and times touching the Dec 30–Jan 3 closure (F016). Adjacent sessions are allowed. Preserve existing S068 during the closure.
+```json
+{
+  "caller_id": "P001",
+  "role": "parent",
+  "args": { "student_id": "ST001", "status": "upcoming" }
+}
+```
 
-Run one process. Synchronous writes to `actions_log.jsonl` precede memory changes. Startup replays the log. Tasks and feedback stay local. Keep this log private and out of Git. The tests use temporary logs. The Rollup WebAssembly override avoids missing native binaries on Windows.
+## Data and decisions
+
+- **Access.** The upstream app authenticates callers. This service checks the caller's ID and role, then limits access to the teen's own data, a parent's linked children, or a coach's assigned students. Responses omit contact details and internal session notes. Internal FAQs are coach-only.
+- **Data quality.** I found duplicate sessions, mixed date formats and time zones, and conflicting roadmap and progress records. The service deduplicates sessions, normalizes dates, preserves both records when they disagree, and uses the latest version of each FAQ.
+- **Rescheduling.** The clock comes from `data/meta.json`. The service applies F017's 12-hour notice to both the original and proposed starts and counts up to three successful moves per student by action month in IST. Only upcoming scheduled sessions for active students can move. New times must avoid conflicts and the winter closure in F016.
+- **Persistence.** A single process writes successful actions to `actions_log.jsonl` and replays the log on startup. Actions send no external messages. The reset endpoint is for local evaluation.

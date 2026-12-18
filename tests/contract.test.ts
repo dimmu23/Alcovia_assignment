@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import request from "supertest";
 import samples from "../data/sample_calls.json" with { type: "json" };
-import { app, call } from "./fixture.js";
+import { app, call, events } from "./fixture.js";
 
 it.each(samples)("matches the supplied $tool example", async (sample) => {
   const { body } = await request(app)
@@ -44,10 +44,31 @@ it.each(["constructor", "unknown", "toString"])("rejects unregistered tool %s", 
   expect((await call(name, {})).error.code).toBe("not_found");
 });
 
+it.each([undefined, null, "", " \t "])("requests clarification for missing values (%j)", async (value) => {
+  expect((await call("get_roadmap", { student_id: value })).error.code).toBe("needs_clarification");
+  expect((await call("reschedule_session", {
+    session_id: value, new_datetime: "2026-12-28T17:30:00+05:30",
+  }, "P014")).error.code).toBe("needs_clarification");
+  expect((await call("reschedule_session", {
+    session_id: "S005", new_datetime: value,
+  }, "P014")).error.code).toBe("needs_clarification");
+  expect(events()).toEqual([]);
+});
+
+it.each([null, [], "{}", { caller_id: "P001", role: "parent", args: [] }])(
+  "rejects non-envelope JSON %j",
+  async (body) => {
+    const { body: result } = await request(app)
+      .post("/tools/list_students").type("json").send(JSON.stringify(body));
+    expect(result).toMatchObject({ ok: false, error: { code: "invalid_request" } });
+  },
+);
+
 it.each([
   ["list_sessions", { student_id: "ST001", status: "later" }],
   ["list_students", { role: "coach" }],
   ["get_progress", { student_id: 1 }],
+  ["reschedule_session", { session_id: "S005", new_datetime: 1 }],
   ["get_progress", { student_id: "ST001", from: "2026-02-30" }],
   ["get_progress", { student_id: "ST001", from: "2026-11-01", to: "2026-10-31" }],
   ["search_faqs", { query: " " }],

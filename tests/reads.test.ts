@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import faqs from "../data/faqs.json" with { type: "json" };
 import { call } from "./fixture.js";
 
 async function sessions(student_id: string, status?: string) {
@@ -67,6 +68,10 @@ it.each([
   ["workshops", "F009"],
   ["progress reports", "F007"],
   ["missed a session", "F005"],
+  ["How many reschedules are allowed in a month?", "F017"],
+  ["What if I skip my mentor appointment?", "F005"],
+  ["What payment plans are available?", "F014"],
+  ["Can I pay in installments?", "F014"],
 ])("ranks %s correctly and excludes stale answers", async (query, id) => {
   const { results } = (await call("search_faqs", { query })).data;
   expect(results[0]?.faq_id).toBe(id);
@@ -81,6 +86,25 @@ it.each([
   }
   expect((await call("search_faqs", { query }, "C01")).data.results[0].faq_id).toBe(id);
 });
-it("does not guess a policy for an unsupported question", async () => {
-  expect((await call("search_faqs", { query: "mentor salary" })).data.results).toEqual([]);
+it.each([
+  "mentor salary",
+  "When is my next mentor session?",
+  "When is my upcoming coach appointment?",
+  "When can I book my next session?",
+])(
+  "does not substitute a policy for %s",
+  async (query) => {
+    expect((await call("search_faqs", { query })).data.results).toEqual([]);
+  },
+);
+
+const replacements: Record<string, string> = { F002: "F017", F003: "F018" };
+it.each(faqs)("returns the current, visible answer to the exact $faq_id question", async (faq) => {
+  const currentId = replacements[faq.faq_id] ?? faq.faq_id;
+  const query = " " + faq.question.toUpperCase().replace(/\?/g, "") + " ";
+  for (const caller of ["ST001", "P001", "C01"]) {
+    const { results } = (await call("search_faqs", { query }, caller)).data;
+    const expected = faq.audience === "internal" && caller !== "C01" ? [] : [currentId];
+    expect(results.map((row: { faq_id: string }) => row.faq_id)).toEqual(expected);
+  }
 });

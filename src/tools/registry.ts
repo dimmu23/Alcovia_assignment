@@ -21,9 +21,13 @@ function tool<S extends z.ZodObject>(
   return {
     spec: { name, description, parameters: z.toJSONSchema(schema, { io: "input" }) },
     run(context: Context, args: Record<string, unknown>) {
-      for (const key of ["student_id", "session_id"]) {
-        if (key in schema.shape && (args[key] == null || args[key] === "")) {
-          fail("needs_clarification", `Ask which record to use and supply ${key}.`);
+      for (const key of ["student_id", "session_id", "new_datetime"]) {
+        const value = args[key];
+        if (key in schema.shape && (value == null || (typeof value === "string" && !value.trim()))) {
+          const message = key === "new_datetime"
+            ? "Ask for the new date and time, including its time zone."
+            : `Ask which record to use and supply ${key}.`;
+          fail("needs_clarification", message);
         }
       }
       const result = schema.safeParse(args);
@@ -92,7 +96,7 @@ const tools = [
   ),
   tool(
     "search_faqs",
-    "Search current programme FAQs visible to the caller. Use a short specific question or keywords. If results are empty or irrelevant, say the answer is unavailable. Never infer a policy.",
+    "Search current programme FAQs visible to the caller. Use a short specific question or keywords. Use list_sessions for a student's schedule. If results are empty or irrelevant, say the answer is unavailable. Never infer a policy.",
     z.strictObject({ query: text }),
     ({ store, access }, { query }) => searchFaqs(store.data.faqs, access.caller.role === "coach", query),
   ),

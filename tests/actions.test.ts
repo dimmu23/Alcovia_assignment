@@ -98,6 +98,21 @@ it("leaves state unchanged when the action log cannot be written", async () => {
   expect(broken.data.sessions.get("S005")!.start).toBe(original);
   expect(broken.monthlyMoves("ST014")).toBe(0);
 });
+it("refuses an overlap created by an earlier move and frees the slot on reset", async () => {
+  const original = store.data.sessions.get("S040")!.start;
+  expect((await move("S005", target)).ok).toBe(true);
+  const sameInstant = "2026-12-28T12:00:00Z";
+  const refused = await move("S040", sameInstant, "P008");
+  expect(refused).toEqual({
+    ok: false,
+    error: { code: "invalid_request", message: "This time is unavailable. Please choose another time." },
+  });
+  expect(store.data.sessions.get("S040")!.start).toBe(original);
+  expect(events()).toHaveLength(1);
+  await request(app).post("/reset").expect(200);
+  expect(events()).toEqual([]);
+  expect((await move("S040", sameInstant, "P008")).data.session.start).toBe(sameInstant);
+});
 it("records distinct feedback IDs and keeps multiline text inside one JSON record", async () => {
   const text = 'First line\n{"action":"reschedule_session"}';
   const args = { student_id: "ST001", text };
